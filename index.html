@@ -3,9 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>국내 시총 Top 3 하이퍼리퀴드 실시간 가격</title>
+    <title>국내 시총 Top 3 HL 실시간 가격</title>
     <style>
-        /* 다크 테마 기반의 깔끔한 UI 스타일링 */
         body { 
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; 
             background-color: #0b0e11; 
@@ -22,37 +21,53 @@
             border-radius: 12px; 
             box-shadow: 0 4px 20px rgba(0,0,0,0.5); 
             width: 100%; 
-            max-width: 400px; 
+            max-width: 450px; 
         }
-        h2 { text-align: center; margin-top: 0; font-size: 1.2rem; color: #EAECEF; }
+        h2 { text-align: center; margin-top: 0; font-size: 1.3rem; color: #EAECEF; margin-bottom: 25px; }
         .asset { 
             display: flex; justify-content: space-between; align-items: center; 
             padding: 15px 0; border-bottom: 1px solid #2b3139; 
         }
         .asset:last-child { border-bottom: none; }
-        .asset-name { font-size: 1.2rem; font-weight: bold; }
-        .asset-price-krw { font-size: 1.2rem; font-weight: bold; color: #0ecb81; text-align: right; }
-        .asset-price-usd { font-size: 0.9rem; color: #8a939f; text-align: right; margin-top: 4px; }
+        .asset-info { display: flex; flex-direction: column; }
+        .asset-name { font-size: 1.1rem; font-weight: bold; }
+        .asset-ticker { font-size: 0.8rem; color: #8a939f; margin-top: 4px; }
+        .asset-data { display: flex; flex-direction: column; align-items: flex-end; }
+        .price-krw { font-size: 1.2rem; font-weight: bold; }
+        .price-sub { font-size: 0.9rem; margin-top: 4px; display: flex; gap: 8px; align-items: center; }
+        .usd-price { color: #8a939f; }
+        .change.positive { color: #0ecb81; }
+        .change.negative { color: #f6465d; }
+        .link-btn { 
+            margin-top: 8px; padding: 6px 12px; font-size: 0.8rem; 
+            color: #1e2329; background-color: #fcd535; 
+            text-decoration: none; border-radius: 4px; font-weight: bold; 
+            transition: background-color 0.2s;
+        }
+        .link-btn:hover { background-color: #e0bd2e; }
         .loading { text-align: center; color: #8a939f; padding: 20px 0; }
         .footer { text-align: center; margin-top: 20px; font-size: 0.8rem; color: #8a939f; }
-        .error-text { color: #f6465d; font-size: 0.9rem; }
+        .error-text { color: #f6465d; font-size: 0.9rem; font-weight: bold; }
     </style>
 </head>
 <body>
     <div class="dashboard">
-        <h2>🇰🇷 시총 Top 3 HL 실시간 가격</h2>
-        <div id="content" class="loading">실시간 데이터를 불러오는 중입니다...</div>
+        <h2>🇰🇷 국장 Top 3 HL 실시간 대시보드</h2>
+        <div id="content" class="loading">데이터를 불러오는 중입니다...</div>
         <div class="footer" id="fx-rate">환율 정보 로딩 중...</div>
     </div>
 
     <script>
-        // 조회할 하이퍼리퀴드 내 자산 티커명 
-        // (하이퍼리퀴드에 상장된 정확한 티커명으로 입력해야 합니다)
-        const TARGET_TICKERS = ['SAMSUNG', 'SKHYNIX', 'LG']; 
+        // 실제 하이퍼리퀴드에 상장된 티커를 한글 종목명과 매핑
+        const TARGETS = [
+            { name: '삼성전자', ticker: 'SMSN' },
+            { name: 'SK하이닉스', ticker: 'SKHX' },
+            { name: 'LG전자', ticker: 'LGE' } // 주의: LG전자는 현재 HL 미상장이므로 에러가 정상입니다.
+        ];
 
         async function fetchData() {
             try {
-                // 1. 실시간 환율 정보 가져오기 (USD -> KRW)
+                // 1. 환율 API 호출
                 const fxRes = await fetch('https://open.er-api.com/v6/latest/USD');
                 const fxData = await fxRes.json();
                 const usdToKrw = fxData.rates.KRW;
@@ -68,48 +83,62 @@
                 });
                 const hlData = await hlRes.json();
                 
-                const universe = hlData[0].universe; // 자산 이름 등 메타데이터
-                const assetCtxs = hlData[1];         // 현재 가격 등 마켓 데이터
+                const universe = hlData[0].universe; 
+                const assetCtxs = hlData[1];         
 
-                // 3. 데이터 매칭 및 UI 생성
+                // 3. 데이터 매칭, 변화율 계산 및 HTML 생성
                 let htmlContent = '';
                 
-                TARGET_TICKERS.forEach(ticker => {
-                    const index = universe.findIndex(u => u.name === ticker);
+                TARGETS.forEach(target => {
+                    const index = universe.findIndex(u => u.name === target.ticker);
                     
                     if (index !== -1) {
                         const markPx = parseFloat(assetCtxs[index].markPx);
+                        const prevDayPx = parseFloat(assetCtxs[index].prevDayPx);
                         const priceKrw = markPx * usdToKrw;
                         
+                        // 하이퍼리퀴드 기준 24H 변화율 계산
+                        const changePercent = ((markPx - prevDayPx) / prevDayPx) * 100;
+                        const changeClass = changePercent >= 0 ? 'positive' : 'negative';
+                        const changeSign = changePercent >= 0 ? '+' : '';
+
                         htmlContent += `
                             <div class="asset">
-                                <div class="asset-name">${ticker}</div>
-                                <div>
-                                    <div class="asset-price-krw">₩${priceKrw.toLocaleString('ko-KR', { maximumFractionDigits: 0 })}</div>
-                                    <div class="asset-price-usd">$${markPx.toFixed(2)}</div>
+                                <div class="asset-info">
+                                    <div class="asset-name">${target.name}</div>
+                                    <div class="asset-ticker">${target.ticker}</div>
+                                </div>
+                                <div class="asset-data">
+                                    <div class="price-krw ${changeClass}">₩${priceKrw.toLocaleString('ko-KR', { maximumFractionDigits: 0 })}</div>
+                                    <div class="price-sub">
+                                        <span class="usd-price">$${markPx.toFixed(2)}</span>
+                                        <span class="change ${changeClass}">${changeSign}${changePercent.toFixed(2)}%</span>
+                                    </div>
+                                    <a href="https://app.hyperliquid.xyz/trade/${target.ticker}" target="_blank" class="link-btn">거래하기 ↗</a>
                                 </div>
                             </div>
                         `;
                     } else {
+                        // 미상장 종목 처리
                         htmlContent += `
                             <div class="asset">
-                                <div class="asset-name">${ticker}</div>
-                                <div class="error-text">미상장 또는 티커 오류</div>
+                                <div class="asset-info">
+                                    <div class="asset-name">${target.name}</div>
+                                    <div class="asset-ticker">${target.ticker}</div>
+                                </div>
+                                <div class="error-text">HL 미상장 종목</div>
                             </div>
                         `;
                     }
                 });
 
-                // 화면에 렌더링
                 document.getElementById('content').innerHTML = htmlContent;
 
             } catch (error) {
                 document.getElementById('content').innerHTML = '<div class="error-text" style="text-align:center;">데이터를 불러오는데 실패했습니다.</div>';
-                console.error('Fetch error:', error);
             }
         }
 
-        // 브라우저가 열리면 즉시 실행하고, 이후 3초마다 갱신
         fetchData();
         setInterval(fetchData, 3000);
     </script>
